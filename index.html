@@ -1,0 +1,90 @@
+<!DOCTYPE html>
+<html lang="es"><head><meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>Cuentas Nauta</title>
+<style>
+:root{--bg:#f5f6f8;--c:#fff;--t:#1a1d21;--m:#6b7280;--p:#0a6cff;--b:#e3e6ea}
+@media(prefers-color-scheme:dark){:root{--bg:#111316;--c:#1b1e23;--t:#eceef1;--m:#9aa1ab;--b:#2c3036}}
+*{box-sizing:border-box}body{margin:0;font:16px system-ui,sans-serif;background:var(--bg);color:var(--t);padding:12px;max-width:720px;margin:auto}
+h1{font-size:20px}h2{font-size:17px;margin-top:24px}
+.card{background:var(--c);border:1px solid var(--b);border-radius:12px;padding:12px;margin:8px 0}
+.row{display:flex;justify-content:space-between;align-items:center;gap:8px;flex-wrap:wrap}
+.m{color:var(--m);font-size:14px}
+button{background:var(--p);color:#fff;border:0;border-radius:8px;padding:8px 12px;font-size:14px}
+button.g{background:transparent;color:var(--p);border:1px solid var(--p)}
+button.r{background:#d92d20}
+button:disabled{opacity:.4}
+input{width:100%;padding:9px;border:1px solid var(--b);border-radius:8px;background:var(--bg);color:var(--t);margin:4px 0;font-size:15px}
+.err{color:#d92d20;font-size:14px;min-height:18px}
+</style></head><body>
+<h1>Cuentas Nauta</h1>
+<div id="list"></div>
+
+<h2>Administradores</h2>
+<div id="login" class="card">
+  <input id="ap" type="password" placeholder="Clave de administrador">
+  <button onclick="login()">Entrar</button> <span class="err" id="le"></span>
+</div>
+<div id="admin" hidden>
+  <div class="card">
+    <b>Agregar cuenta</b>
+    <input id="ne" placeholder="usuario@nauta.com.cu" autocapitalize="off">
+    <input id="np" placeholder="Contraseña">
+    <input id="nh" type="number" step="0.5" min="0" placeholder="Horas disponibles">
+    <button onclick="addAcc()">Agregar</button> <span class="err" id="ae"></span>
+  </div>
+  <div id="alist"></div>
+  <h2>Pagos / recargas</h2>
+  <div id="pays"></div>
+</div>
+
+<script>
+const $=id=>document.getElementById(id);
+const api=async(p,b)=>{const r=await fetch(p,b?{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(b)}:{});
+  const j=await r.json();if(!r.ok)throw new Error(j.error||'Error');return j;};
+const fmt=m=>Math.floor(m/60)+' h '+(m%60)+' min';
+const el=(t,txt,cls)=>{const e=document.createElement(t);if(txt!=null)e.textContent=txt;if(cls)e.className=cls;return e;};
+const btn=(txt,fn,cls)=>{const b=el('button',txt,cls);b.onclick=async()=>{try{await fn();}catch(e){alert(e.message);}refresh();};return b;};
+let isAdmin=false;
+
+async function refresh(){
+  isAdmin=(await api('/api/me')).admin;
+  $('login').hidden=isAdmin;$('admin').hidden=!isAdmin;
+  const accs=await api('/api/accounts');
+  const L=$('list');L.replaceChildren();
+  if(!accs.length)L.append(el('p','No hay cuentas disponibles.','m'));
+  accs.forEach(a=>{
+    const c=el('div',null,'card'),r=el('div',null,'row'),i=el('div');
+    i.append(el('b',a.email),el('br'),el('span','Quedan: '+fmt(a.minutes)+(a.inUse?(a.mine?' · en uso por ti':' · en uso'):''),'m'));
+    r.append(i);
+    if(a.mine)r.append(btn('Terminar',()=>api('/api/stop',{id:a.id}),'r'));
+    else{const b=btn('Usar',()=>api('/api/use',{id:a.id}));b.disabled=a.inUse||a.minutes<=0;r.append(b);}
+    c.append(r);L.append(c);
+  });
+  if(!isAdmin)return;
+  const A=$('alist');A.replaceChildren();
+  accs.forEach(a=>{
+    const c=el('div',null,'card');
+    c.append(el('b',a.email),el('div','Quedan: '+fmt(a.minutes),'m'));
+    const pw=el('div','Contraseña: ••••••','m');
+    const h=el('input');h.type='number';h.step='0.5';h.placeholder='Horas a recargar';
+    const mo=el('input');mo.type='number';mo.placeholder='Monto pagado (CUP)';
+    const nt=el('input');nt.placeholder='Nota (opcional)';
+    const row=el('div',null,'row');
+    row.append(
+      btn('Ver clave',async()=>{const r=await api('/api/admin/pass?id='+a.id);pw.textContent='Contraseña: '+r.pass;},'g'),
+      btn('Cambiar clave',async()=>{const p=prompt('Nueva contraseña:');if(p)await api('/api/admin/setpass',{id:a.id,pass:p});},'g'),
+      btn('Recargar',()=>api('/api/admin/recharge',{id:a.id,hours:h.value,amount:mo.value,note:nt.value})),
+      btn('Eliminar',async()=>{if(confirm('¿Eliminar '+a.email+'?'))await api('/api/admin/delete',{id:a.id});},'r'));
+    c.append(pw,h,mo,nt,row);A.append(c);
+  });
+  const P=$('pays');P.replaceChildren();
+  (await api('/api/admin/payments')).forEach(p=>{
+    P.append(el('div',new Date(p.date).toLocaleString()+' · '+p.email+' · +'+p.hours+' h · '+p.amount+' CUP'+(p.note?' · '+p.note:''),'card m'));
+  });
+}
+async function login(){try{await api('/api/login',{pass:$('ap').value});$('ap').value='';$('le').textContent='';}catch(e){$('le').textContent=e.message;}refresh();}
+async function addAcc(){try{await api('/api/admin/add',{email:$('ne').value,pass:$('np').value,hours:$('nh').value});
+  ['ne','np','nh'].forEach(i=>$(i).value='');$('ae').textContent='';}catch(e){$('ae').textContent=e.message;}refresh();}
+refresh();setInterval(()=>{if(!document.hidden)refresh();},30000);
+</script></body></html>
