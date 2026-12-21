@@ -34,6 +34,7 @@ input{width:100%;padding:9px;border:1px solid var(--b);border-radius:8px;backgro
     <button onclick="addAcc()">Agregar</button> <span class="err" id="ae"></span>
   </div>
   <div id="alist"></div>
+  <div class="card"><b>Conexión automática</b><div class="m" id="pr">Comprueba si el servidor detecta el portal de ETECSA.</div><button class="g" onclick="probe()">Probar portal</button></div>
   <h2>Pagos / recargas</h2>
   <div id="pays"></div>
 </div>
@@ -59,6 +60,7 @@ async function refresh(){
     r.append(i);
     if(a.mine)r.append(btn('Terminar',()=>api('/api/stop',{id:a.id}),'r'));
     else{const b=btn('Usar',()=>api('/api/use',{id:a.id}));b.disabled=a.inUse||a.minutes<=0;r.append(b);}
+    if(isAdmin&&a.inUse&&!a.mine)r.append(btn('Forzar cierre',()=>api('/api/stop',{id:a.id}),'r'));
     c.append(r);L.append(c);
   });
   if(!isAdmin)return;
@@ -86,5 +88,6 @@ async function refresh(){
 async function login(){try{await api('/api/login',{pass:$('ap').value});$('ap').value='';$('le').textContent='';}catch(e){$('le').textContent=e.message;}refresh();}
 async function addAcc(){try{await api('/api/admin/add',{email:$('ne').value,pass:$('np').value,hours:$('nh').value});
   ['ne','np','nh'].forEach(i=>$(i).value='');$('ae').textContent='';}catch(e){$('ae').textContent=e.message;}refresh();}
+async function probe(){$('pr').textContent='Probando...';try{const r=await api('/api/admin/probe');$('pr').textContent=r.ok?'Portal detectado ✔ '+r.action:'No detectado: '+r.error;}catch(e){$('pr').textContent=e.message;}}
 refresh();setInterval(()=>{if(!document.hidden)refresh();},30000);
 </script></body></html>

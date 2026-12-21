@@ -1,5 +1,8 @@
 const http = require('http'), fs = require('fs'), crypto = require('crypto'), path = require('path');
 const PORT = process.env.PORT || 3000;
+const portal = require('./portal');
+const BOT = process.env.BOT !== '0'; // BOT=0 desactiva la conexión automática
+let busy = false;
 const ADMIN_PASS = process.env.ADMIN_PASS || 'cambiame';
 const DATA_DIR = process.pkg ? path.dirname(process.execPath) : __dirname;
 const DB = path.join(DATA_DIR, 'data.json'), KF = path.join(DATA_DIR, 'secret.key');
@@ -65,13 +68,25 @@ http.createServer(async (req, res) => {
       if (!a) return send(res, 404, { error: 'No existe' });
       if (a.inUse) return send(res, 409, { error: 'Cuenta en uso' });
       if (a.minutes <= 0) return send(res, 409, { error: 'Sin tiempo' });
-      a.inUse = { ip, since: Date.now() }; save();
+      let logout = null;
+      if (BOT) {
+        if (busy || db.accounts.some(x => x.inUse)) return send(res, 409, { error: 'Hay otra cuenta conectada o conectándose.' });
+        busy = true;
+        try { logout = await portal.login(a.email, dec(a.pass)); }
+        catch (e) { return send(res, 502, { error: 'No se pudo conectar: ' + e.message }); }
+        finally { busy = false; }
+      }
+      a.inUse = { ip, since: Date.now(), logout }; save();
       return send(res, 200, { ok: true });
     }
     if (url === '/api/stop' && req.method === 'POST') {
       const { id } = await body(req), a = db.accounts.find(x => x.id === id);
       if (!a || !a.inUse) return send(res, 404, { error: 'No está en uso' });
       if (a.inUse.ip !== ip && !isAdmin(req)) return send(res, 403, { error: 'No es tu sesión' });
+      if (BOT && a.inUse.logout) {
+        try { await portal.logout(a.inUse.logout); }
+        catch (e) { if (!isAdmin(req)) return send(res, 502, { error: 'No se pudo cerrar la sesión: ' + e.message + '. Reintenta.' }); }
+      }
       stop(a); save();
       return send(res, 200, { ok: true });
     }
@@ -88,6 +103,7 @@ http.createServer(async (req, res) => {
     if (url.startsWith('/api/admin/')) {
       if (!isAdmin(req)) return send(res, 401, { error: 'Solo administradores' });
       if (url === '/api/admin/payments') return send(res, 200, db.payments.slice(-100).reverse());
+      if (url === '/api/admin/probe') { try { return send(res, 200, await portal.probe()); } catch (e) { return send(res, 200, { ok: false, error: e.message }); } }
       if (url === '/api/admin/pass') {
         const a = db.accounts.find(x => x.id === q.get('id'));
         return a ? send(res, 200, { pass: dec(a.pass) }) : send(res, 404, { error: 'No existe' });
